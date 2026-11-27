@@ -2,7 +2,7 @@
 name = "fittune-api"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.94"
+rust-version = "1.100.1"
 description = "FitTune backend API — workouts, activities, exercises and training analytics"
 license = "ISC"
 publish = false

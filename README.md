@@ -38,7 +38,7 @@ Each domain module keeps the same shape: `model.rs` (types and validation), `rep
 
 ## Local development
 
-Prerequisites: Rust 1.94 (pinned in `rust-toolchain.toml`) and Docker Compose (or any Postgres 16).
+Prerequisites: Rust 1.100.1 (pinned in `rust-toolchain.toml`) and Docker Compose (or any Postgres 16).
 
 ```bash
 cp .env.example .env
