@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # --- Build ------------------------------------------------------------------
-FROM rust:1.100.1-slim-trixie AS builder
+FROM rust:1.99.1-slim-trixie AS builder
 WORKDIR /build
 
 # Compile dependencies against a stub crate first so this layer is cached
