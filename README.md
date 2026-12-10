@@ -241,7 +241,7 @@ GitHub Actions:
 | `deploy-backend.yml` | reusable / manual | validates the Compose config, builds and pushes the image to GHCR, copies the Compose file, `Makefile` and `.env` to the VPS, pulls the image and runs `docker compose up -d --wait` |
 | `backend-control.yml` | manual | `start` / `stop` / `restart` the API container (Postgres keeps running) |
 
-Required secrets (same names as EchoTrade): `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_SSH_KEY`,
+Required secrets (same names as EchoTrade): `DEPLOY_HOST`, `DEPLOY_PORT` (optional, default 22), `DEPLOY_USER`, `DEPLOY_SSH_KEY`,
 `DEPLOY_SSH_PASSPHRASE`, `DEPLOY_PATH` (e.g. `/opt/fittune`), and `ENV_PRODUCTION` — the
 production `.env` body. The GHCR push and the VPS pull use the workflow's own `GITHUB_TOKEN`, so
 no registry secret is needed; the VPS login is removed again when the deploy ends. The image package
