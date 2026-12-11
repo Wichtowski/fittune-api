@@ -104,6 +104,7 @@ jobs:
           host: ${{ secrets.DEPLOY_HOST }}
           username: ${{ secrets.DEPLOY_USER }}
           key: ${{ secrets.DEPLOY_SSH_KEY }}
+          port: ${{ secrets.DEPLOY_PORT || '22' }}
           passphrase: ${{ secrets.DEPLOY_SSH_PASSPHRASE }}
           # Only what the stack and the operator make targets need; the image holds the app
           source: "docker-compose.prod.yml,Makefile,.env.production"
@@ -118,6 +119,7 @@ jobs:
           host: ${{ secrets.DEPLOY_HOST }}
           username: ${{ secrets.DEPLOY_USER }}
           key: ${{ secrets.DEPLOY_SSH_KEY }}
+          port: ${{ secrets.DEPLOY_PORT || '22' }}
           passphrase: ${{ secrets.DEPLOY_SSH_PASSPHRASE }}
           script_stop: true
           envs: DEPLOY_PATH,RELEASE_DIR,RELEASE_VERSION,IMAGE,OCR_IMAGE,GHCR_USER,GHCR_TOKEN
