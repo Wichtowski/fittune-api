@@ -403,10 +403,12 @@ struct OwnedPhoto {
     photo: ProgressPhoto,
 }
 
-/// Photos of every user in `owners`, newest first, keyset-paged on `(taken_at, id)`
+/// Photos of every user in `owners`, newest first, keyset-paged on `(taken_at, id)`. Photos
+/// attached to a workout are left out for the users in `with_workouts`, whose workouts carry them
 pub async fn list_for_owners(
     db: &PgPool,
     owners: &[Uuid],
+    with_workouts: &[Uuid],
     before: Option<(DateTime<Utc>, Uuid)>,
     limit: i64,
 ) -> sqlx::Result<Vec<(Uuid, ProgressPhoto)>> {
@@ -415,11 +417,13 @@ pub async fn list_for_owners(
         "SELECT user_id, id, workout_id, width, height, bytes, taken_at, created_at
          FROM progress_photos
          WHERE user_id = ANY($1)
-           AND ($2::timestamptz IS NULL OR (taken_at, id) < ($2, $3))
+           AND NOT (workout_id IS NOT NULL AND user_id = ANY($2))
+           AND ($3::timestamptz IS NULL OR (taken_at, id) < ($3, $4))
          ORDER BY taken_at DESC, id DESC
-         LIMIT $4",
+         LIMIT $5",
     )
     .bind(owners)
+    .bind(with_workouts)
     .bind(before_at)
     .bind(before_id)
     .bind(limit)
@@ -429,6 +433,24 @@ pub async fn list_for_owners(
         .into_iter()
         .map(|row| (row.user_id, row.photo))
         .collect())
+}
+
+/// Photos attached to any of `workouts`, oldest first, limited to photos of `owners`
+pub async fn list_for_workouts(
+    db: &PgPool,
+    workouts: &[Uuid],
+    owners: &[Uuid],
+) -> sqlx::Result<Vec<ProgressPhoto>> {
+    sqlx::query_as(
+        "SELECT id, workout_id, width, height, bytes, taken_at, created_at
+         FROM progress_photos
+         WHERE workout_id = ANY($1) AND user_id = ANY($2)
+         ORDER BY taken_at, id",
+    )
+    .bind(workouts)
+    .bind(owners)
+    .fetch_all(db)
+    .await
 }
 
 async fn delete(

@@ -21,7 +21,10 @@ pub enum ProductSource {
     /// Confirmed from an Open Food Facts listing
     Off,
     Ocr,
+    /// Read from a label photo by AI
     Ai,
+    /// Estimated by AI from the name, brand or a photo, without a label
+    Estimate,
 }
 
 /// A food in the shared database

@@ -39,6 +39,10 @@ pub enum ApiError {
     OcrRateLimited(u64),
     #[error("{0}")]
     OcrUnavailable(String),
+    #[error("AI suggestion limit reached; try again in {0} seconds")]
+    AiRateLimited(u64),
+    #[error("{0}")]
+    AiUnavailable(String),
     #[error("database error")]
     Database(#[from] sqlx::Error),
     #[error("internal error")]
@@ -76,6 +80,8 @@ impl ApiError {
             Self::RateLimited => (StatusCode::TOO_MANY_REQUESTS, "rate_limited"),
             Self::OcrRateLimited(_) => (StatusCode::TOO_MANY_REQUESTS, "rate_limited"),
             Self::OcrUnavailable(_) => (StatusCode::SERVICE_UNAVAILABLE, "ocr_unavailable"),
+            Self::AiRateLimited(_) => (StatusCode::TOO_MANY_REQUESTS, "rate_limited"),
+            Self::AiUnavailable(_) => (StatusCode::SERVICE_UNAVAILABLE, "ai_unavailable"),
             Self::Database(_) | Self::Internal(_) => {
                 (StatusCode::INTERNAL_SERVER_ERROR, "internal_error")
             }
@@ -103,8 +109,8 @@ impl IntoResponse for ApiError {
         };
         let mut response = (status, Json(body)).into_response();
         let retry = match self {
-            Self::OcrRateLimited(seconds) => Some(seconds),
-            Self::OcrUnavailable(_) => Some(5),
+            Self::OcrRateLimited(seconds) | Self::AiRateLimited(seconds) => Some(seconds),
+            Self::OcrUnavailable(_) | Self::AiUnavailable(_) => Some(5),
             _ => None,
         };
         if let Some(seconds) = retry

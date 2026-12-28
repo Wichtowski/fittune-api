@@ -38,10 +38,11 @@ All endpoints except `/health` and `/api/v1/auth/{register,login}` require
 | 404    | `not_found`           | Resource does not exist **or belongs to another user**      |
 | 409    | `conflict`            | Stale workout revision, id collision, friend request to a user you blocked |
 | 422    | `validation_failed`   | Semantically invalid input; `fields` maps field paths to messages (`exercises[0].sets[1].reps`) |
-| 429    | `rate_limited`        | Too many wrong invite codes from this client, or too many friend lookups and requests; try again later |
+| 429    | `rate_limited`        | Too many wrong invite codes from this client, too many friend lookups and requests, or the AI suggestion limit; try again later (`Retry-After` for AI) |
 | 500    | `internal_error`      | Unexpected server error (details are logged, not returned)  |
 | 413    | `payload_too_large`   | Photo upload exceeds 10 MB |
 | 503    | `storage_unavailable` | Private photo storage is not configured |
+| 503    | `ai_unavailable`      | AI suggestions are not configured, busy, or the provider failed; `Retry-After` is set |
 
 ## Private progress photos
 
@@ -152,6 +153,7 @@ Exercises created before they were shared stay visible to their owner and to adm
 | PUT    | `/api/v1/train/exercises/{id}` | Full replace. Owners edit the exercises they created; admins edit the catalog and anyone's exercise. `403` otherwise. |
 | DELETE | `/api/v1/train/exercises/{id}` | Archives (hides from the library, keeps history). Same permissions as `PUT`. `204` |
 | GET    | `/api/v1/train/exercises/{id}/history?sessions=30` | Per-session breakdown and all-time records. |
+| POST   | `/api/v1/train/exercises/suggest` | `{ name, language?: "en" \| "pl" }` → `ExerciseSuggestion`, AI-filled fields for the exercise form; `422` on `name` when it is not an exercise. See AI suggestions. |
 | GET    | `/api/v1/train/exercise-media/{id}/file` | Catalog photo as JPEG or animation as GIF. **No auth**, `Cache-Control: public, max-age=31536000, immutable`. `404` for videos, custom exercises' media and files not stored yet. |
 
 ```json
@@ -178,6 +180,8 @@ EquipmentItem = "barbell" | "ez_bar" | "trap_bar" | "dumbbells" | "kettlebells" 
               | "sledgehammer_tire"
 Muscle = "chest" | "lats" | "upper_back" | "lower_back" | "traps" | "shoulders" | "biceps" | "triceps"
        | "forearms" | "abs" | "quadriceps" | "hamstrings" | "glutes" | "calves" | "full_body" | "cardio"
+ExerciseSuggestion = { tracking, primary_muscle, secondary_muscles, equipment, requires, difficulty,
+                       instructions: "…" | null }   // ExerciseInput without name and video_id
 Exercise = ExerciseInput + { id, is_own, created_by, instructions_pl, is_custom, archived_at, created_at, updated_at, media: [ExerciseMedia] }
 ExerciseMedia = { "id", "kind": "photo" | "animation", "provider": "fittune", "position": 0,
                   "url": "/api/v1/train/exercise-media/{id}/file", "attribution": "© Gym visual - https://gymvisual.com/" }
@@ -405,19 +409,22 @@ Friend endpoints answer `404` for anyone who is not a friend and `403` when the 
 |--------|------|----------|
 | GET | `/api/v1/me/sharing` | `Sharing`, all `false` by default |
 | PUT | `/api/v1/me/sharing` | full `Sharing` → `Sharing`; unknown fields are rejected |
-| GET | `/api/v1/friends/feed?limit&cursor` | `Page<FeedEntry>` from every friend, for the kinds each one shares |
+| GET | `/api/v1/friends/feed?limit&cursor&include_self` | `Page<FeedEntry>` from every friend, for the kinds each one shares; `include_self=true` mixes in all of the viewer's own entries, for a home feed |
 | GET | `/api/v1/friends/{user_id}` | `Friend` |
 | GET | `/api/v1/friends/{user_id}/feed?limit&cursor` | `Page<FeedEntry>` of that friend |
 | GET | `/api/v1/friends/{user_id}/stats/overview?from&to&tz` | same as `/stats/overview`; needs `stats` |
 | GET | `/api/v1/friends/{user_id}/records` | same as `/stats/records`; needs `personal_records` |
-| GET | `/api/v1/friends/{user_id}/photos/{photo_id}/file?size=full\|thumb` | JPEG image, `Cache-Control: private, no-store`; needs `photos` |
+| GET | `/api/v1/friends/{user_id}/photos/{photo_id}/file?size=full\|thumb` | JPEG image, `Cache-Control: private, no-store`; needs `photos`, or `user_id` is the viewer |
 
 Feed entries are finished workouts, activities and progress photos, newest first (photos by `taken_at`), without notes, place, routine, health data or a photo's workout link.
+A workout carries the photos attached to it in `photos` (oldest first) when its owner shares photos too; those photos then do not appear as entries of their own.
+When the owner shares photos but not workouts, a workout's photos are ordinary photo entries.
 
 ```json
 FeedEntry { "user": PublicUser, "type": "workout", "id": "uuid", "title": "Push Day", "started_at": "…",
             "ended_at": "…", "duration_seconds": 3600, "exercise_count": 1, "set_count": 2,
-            "total_reps": 10, "volume_kg": 1000.0, "exercise_names": ["Barbell Bench Press"] }
+            "total_reps": 10, "volume_kg": 1000.0, "exercise_names": ["Barbell Bench Press"],
+            "photos": [{ "id": "uuid", "taken_at": "…", "width": 1280, "height": 2048 }] }
 FeedEntry { "user": PublicUser, "type": "activity", "id": "uuid", "kind": "run", "title": "Easy run",
             "started_at": "…", "duration_seconds": 1800, "distance_m": 5000.0, "elevation_gain_m": null }
 FeedEntry { "user": PublicUser, "type": "photo", "id": "uuid", "taken_at": "…", "width": 1536, "height": 2048 }
@@ -447,6 +454,7 @@ Nutrition values are per 100 of the product's `unit`: `g`, or `ml` for drinks (E
 | GET | `/api/v1/health/products/{id}` | `Product` |
 | POST | `/api/v1/health/products` | `201 Product`; products are shared by all users |
 | PUT | `/api/v1/health/products/{id}` | `Product`; any user may correct a product |
+| POST | `/api/v1/health/products/estimate` | `ProductEstimate`; `multipart/form-data` with optional `name`, `brand` and `file` (JPEG, PNG or WebP, at most 6 MB), at least a name or a photo. `422` on `name` when it is not a food. See AI suggestions |
 | GET | `/api/v1/health/meals` | `Meal[]` in order; creates the default meals on first use |
 | POST | `/api/v1/health/meals` | `201 Meal`, `{ name }`, at most 10 |
 | PATCH | `/api/v1/health/meals/{id}` | `Meal`, `{ name }` |
@@ -461,6 +469,8 @@ Nutrition values are per 100 of the product's `unit`: `g`, or `ml` for drinks (E
 | PUT | `/api/v1/health/weights/{date}` | `Weight`, `{ weight_kg }` |
 | DELETE | `/api/v1/health/weights/{date}` | `204` |
 
+- A product's `source` says where its values came from: `manual`, `off` (Open Food Facts), `ocr` or `ai` (read from a label photo), or `estimate` (AI estimate from the name, brand or a photo, without a label)
+- `ProductEstimate` is `{ name, brand, unit, per_100g, serving_amount, serving_name, confidence: "low" | "medium" | "high", note }`; `per_100g` passes the same checks as a product's, `name` and `brand` are what the model read from the photo or `null`. The photo is resized and re-encoded before it goes to the provider and is never stored
 - Entries copy the product's name and values when logged, so later product edits do not change past days
 - Targets use Mifflin-St Jeor with a daily-life factor, the goal pace (7700 kcal per kg) and a 1200 kcal floor, then add the day's FitTune training: recorded activity calories, or `(MET - 1) * kg * hours` from activity kind or running speed, and 5 MET for finished workouts (at most 3 hours)
 - `activity` in the profile describes daily life without exercise, since training is added per day

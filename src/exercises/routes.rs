@@ -1,4 +1,9 @@
-use axum::{Router, extract::State, http::StatusCode, routing::get};
+use axum::{
+    Router,
+    extract::State,
+    http::StatusCode,
+    routing::{get, post},
+};
 use serde::Deserialize;
 use uuid::Uuid;
 
@@ -6,6 +11,7 @@ use super::{
     history::{self, ExerciseHistory},
     model::{Equipment, Exercise, ExerciseRequest, Muscle},
     repo::{self, ExerciseFilter},
+    suggest,
 };
 use crate::{
     app::AppState,
@@ -17,6 +23,7 @@ use crate::{
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/exercises", get(list).post(create))
+        .route("/exercises/suggest", post(suggest::suggest))
         .route("/exercises/{id}", get(show).put(update).delete(archive))
         .route("/exercises/{id}/history", get(show_history))
 }

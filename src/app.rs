@@ -21,7 +21,7 @@ use tower_http::{
 use tracing::Level;
 
 use crate::{
-    auth, config::Config, error::ApiError, friends, health, invites, photos,
+    assist, auth, config::Config, error::ApiError, friends, health, invites, photos,
     rate_limit::RateLimiter, train, users,
 };
 
@@ -48,6 +48,7 @@ const FRIEND_ACTION_WINDOW: Duration = Duration::from_secs(60 * 60);
 #[derive(Clone)]
 pub struct AppState {
     pub ocr: Arc<health::ocr::Runtime>,
+    pub assist: Arc<assist::Runtime>,
     pub db: PgPool,
     pub config: Arc<Config>,
     pub photos: Option<Arc<dyn photos::PhotoStore>>,
@@ -65,6 +66,7 @@ impl AppState {
         });
         Self {
             ocr: Arc::new(health::ocr::Runtime::default()),
+            assist: Arc::new(assist::Runtime::default()),
             db,
             photo_uploads: Arc::new(tokio::sync::Semaphore::new(config.photo_upload_concurrency)),
             config: Arc::new(config),
@@ -95,6 +97,7 @@ pub fn router(state: AppState) -> Router {
         .merge(users::router())
         .merge(invites::router())
         .merge(crate::admin::router())
+        .merge(assist::router())
         .merge(friends::router())
         .nest("/train", train::router())
         .nest("/health", health::router())

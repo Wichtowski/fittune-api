@@ -1,7 +1,13 @@
-use axum::{Router, extract::State, http::StatusCode, routing::get};
+use axum::{
+    Router,
+    extract::{DefaultBodyLimit, State},
+    http::StatusCode,
+    routing::{get, post},
+};
 use uuid::Uuid;
 
 use super::{
+    estimate,
     model::{Lookup, Product, ProductRequest, SearchQuery, SearchResults},
     repo,
 };
@@ -19,6 +25,12 @@ const OFF_RESULTS: i64 = 15;
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/products", get(search).post(create))
+        .route(
+            "/products/estimate",
+            post(estimate::estimate).layer(DefaultBodyLimit::max(
+                crate::assist::MAX_IMAGE_UPLOAD + 64 * 1024,
+            )),
+        )
         .route("/products/barcode/{code}", get(by_barcode))
         .route("/products/{id}", get(detail).put(update))
 }

@@ -2,6 +2,7 @@
 //! created from `DATABASE_URL` (e.g. `postgres://fittune:fittune@localhost:5432/fittune`).
 
 mod activities;
+mod assist;
 mod auth;
 mod barcode;
 mod catalog;

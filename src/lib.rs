@@ -3,6 +3,7 @@
 pub mod activities;
 pub mod admin;
 pub mod app;
+pub mod assist;
 pub mod auth;
 pub mod config;
 pub mod db;

@@ -3,18 +3,20 @@
 use std::collections::HashMap;
 
 use axum::extract::State;
+use chrono::Utc;
 use serde::Deserialize;
 use uuid::Uuid;
 
 use super::{
     access,
-    model::{FeedEntry, FeedItem, Friend, Resource},
+    model::{FeedEntry, FeedItem, Friend, Resource, Sharing},
+    repo,
 };
 use crate::{
     activities,
     app::AppState,
     auth::Auth,
-    error::ApiResult,
+    error::{ApiError, ApiResult},
     extract::{Path, Query},
     pagination::{self, Page},
     photos::{self, FileQuery},
@@ -29,6 +31,9 @@ use crate::{
 pub struct FeedQuery {
     cursor: Option<String>,
     limit: Option<i64>,
+    /// Mixes the viewer's own workouts, activities and photos in, for a home feed
+    #[serde(default)]
+    include_self: bool,
 }
 
 /// Recent finished workouts, activities and progress photos of every friend who shares them
@@ -37,7 +42,23 @@ pub async fn feed(
     auth: Auth,
     Query(query): Query<FeedQuery>,
 ) -> ApiResult<axum::Json<Page<FeedEntry>>> {
-    let friends = access::friends(&state.db, auth.user_id(), None).await?;
+    let mut friends = access::friends(&state.db, auth.user_id(), None).await?;
+    if query.include_self {
+        let user = repo::find_user(&state.db, auth.user_id())
+            .await?
+            .ok_or(ApiError::Unauthorized)?;
+        friends.push(Friend {
+            user,
+            since: Utc::now(),
+            sharing: Sharing {
+                workouts: true,
+                activities: true,
+                stats: true,
+                personal_records: true,
+                photos: true,
+            },
+        });
+    }
     Ok(axum::Json(load_feed(&state, friends, &query).await?))
 }
 
@@ -79,10 +100,25 @@ async fn load_feed(
             limit: limit + 1,
         };
         let rows = workouts::repo::list(&state.db, &workout_owners, &params).await?;
-        items.extend(
-            rows.into_iter()
-                .map(|w| (w.user_id, FeedItem::Workout(w.into()))),
-        );
+        let mut photos_by_workout: HashMap<Uuid, Vec<_>> = HashMap::new();
+        if !photo_owners.is_empty() {
+            let ids: Vec<Uuid> = rows.iter().map(|w| w.id).collect();
+            for photo in photos::list_for_workouts(&state.db, &ids, &photo_owners).await? {
+                if let Some(workout_id) = photo.workout_id {
+                    photos_by_workout
+                        .entry(workout_id)
+                        .or_default()
+                        .push(photo.into());
+                }
+            }
+        }
+        items.extend(rows.into_iter().map(|w| {
+            let owner = w.user_id;
+            let photos = photos_by_workout.remove(&w.id).unwrap_or_default();
+            let mut workout: super::model::FriendWorkout = w.into();
+            workout.photos = photos;
+            (owner, FeedItem::Workout(workout))
+        }));
     }
     if !activity_owners.is_empty() {
         let rows =
@@ -93,7 +129,9 @@ async fn load_feed(
         );
     }
     if !photo_owners.is_empty() {
-        let rows = photos::list_for_owners(&state.db, &photo_owners, before, limit + 1).await?;
+        let rows =
+            photos::list_for_owners(&state.db, &photo_owners, &workout_owners, before, limit + 1)
+                .await?;
         items.extend(
             rows.into_iter()
                 .map(|(owner, p)| (owner, FeedItem::Photo(p.into()))),
@@ -154,13 +192,16 @@ pub async fn records(
     Ok(axum::Json(stats::repo::records(&state.db, user_id).await?))
 }
 
-/// A friend's progress photo as JPEG, only while they share photos
+/// A friend's progress photo as JPEG, only while they share photos. The viewer's own photos
+/// load the same way, for their entries in a feed that includes them
 pub async fn photo_file(
     State(state): State<AppState>,
     auth: Auth,
     Path((user_id, photo_id)): Path<(Uuid, Uuid)>,
     Query(query): Query<FileQuery>,
 ) -> ApiResult<axum::response::Response> {
-    access::can_view(&state.db, auth.user_id(), user_id, Resource::Photos).await?;
+    if user_id != auth.user_id() {
+        access::can_view(&state.db, auth.user_id(), user_id, Resource::Photos).await?;
+    }
     photos::serve_file(&state, user_id, photo_id, &query).await
 }

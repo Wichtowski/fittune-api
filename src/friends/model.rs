@@ -109,6 +109,8 @@ pub struct FriendWorkout {
     pub total_reps: i64,
     pub volume_kg: f64,
     pub exercise_names: Vec<String>,
+    /// Photos the owner attached to this workout, oldest first; empty unless they share photos
+    pub photos: Vec<FriendPhoto>,
 }
 
 impl From<WorkoutSummary> for FriendWorkout {
@@ -124,6 +126,7 @@ impl From<WorkoutSummary> for FriendWorkout {
             total_reps: w.total_reps,
             volume_kg: w.volume_kg,
             exercise_names: w.exercise_names,
+            photos: Vec::new(),
         }
     }
 }
@@ -154,7 +157,8 @@ impl From<Activity> for FriendActivity {
     }
 }
 
-/// A progress photo as friends see it: no workout link or storage details
+/// A progress photo as friends see it: no workout link or storage details. Photos of a shared
+/// workout come with the workout instead of on their own
 #[derive(Debug, Serialize)]
 pub struct FriendPhoto {
     pub id: Uuid,

@@ -775,3 +775,135 @@ async fn photos_are_shared_only_when_opted_in(pool: PgPool) {
         .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
+
+/// Uploads a photo attached to `workout_id` and returns its id
+async fn upload_workout_photo(app: &TestApp, user: &TestUser, workout_id: &str) -> String {
+    let id = uuid();
+    let mut body = format!("--test-boundary\r\nContent-Disposition: form-data; name=\"workout_id\"\r\n\r\n{workout_id}\r\n").into_bytes();
+    body.extend_from_slice(b"--test-boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"photo.png\"\r\nContent-Type: image/png\r\n\r\n");
+    body.extend_from_slice(&png());
+    body.extend_from_slice(b"\r\n--test-boundary--\r\n");
+    let (status, _, bytes) = app
+        .raw(
+            Method::PUT,
+            &format!("/api/v1/train/progress-photos/{id}"),
+            Some(&user.token),
+            Some("multipart/form-data; boundary=test-boundary"),
+            body,
+        )
+        .await;
+    assert_eq!(
+        status,
+        StatusCode::CREATED,
+        "{}",
+        String::from_utf8_lossy(&bytes)
+    );
+    id
+}
+
+#[sqlx::test(migrator = "fittune_api::db::MIGRATOR")]
+async fn workout_photos_come_with_the_workout_when_both_are_shared(pool: PgPool) {
+    let app = TestApp::with_photos(pool, Some(Arc::new(MemoryPhotos::default())));
+    let alice = app.register("alice").await;
+    let bobby = app.register("bobby").await;
+    befriend(&app, &alice, &bobby, "bobby").await;
+    let bench = app.catalog_exercise("Barbell Bench Press").await;
+    let workout_id = uuid();
+    let (status, body) = app
+        .put(
+            &format!("/api/v1/train/workouts/{workout_id}"),
+            &bobby.token,
+            workout(
+                &bench,
+                "2026-09-20T17:00:00Z",
+                Some("2026-09-20T18:00:00Z"),
+                1,
+            ),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let attached = upload_workout_photo(&app, &bobby, &workout_id).await;
+    let loose = upload_photo(&app, &bobby).await;
+
+    // Workouts and photos shared: the attached photo rides on its workout, once
+    share(
+        &app,
+        &bobby,
+        with_photos(sharing(true, false, false, false)),
+    )
+    .await;
+    let (_, feed) = app.get("/api/v1/friends/feed", &alice.token).await;
+    assert_eq!(feed_types(&feed), ["photo", "workout"], "{feed}");
+    assert_eq!(feed["items"][0]["id"], loose.as_str());
+    let photos = &feed["items"][1]["photos"];
+    assert_eq!(photos.as_array().map(Vec::len), Some(1), "{feed}");
+    assert_eq!(photos[0]["id"], attached.as_str());
+    assert!(photos[0].get("workout_id").is_none());
+
+    // Workouts only: no photos anywhere
+    share(&app, &bobby, sharing(true, false, false, false)).await;
+    let (_, feed) = app.get("/api/v1/friends/feed", &alice.token).await;
+    assert_eq!(feed_types(&feed), ["workout"]);
+    assert_eq!(feed["items"][0]["photos"], json!([]));
+
+    // Photos only: the attached photo stands on its own, without its workout
+    share(
+        &app,
+        &bobby,
+        with_photos(sharing(false, false, false, false)),
+    )
+    .await;
+    let (_, feed) = app.get("/api/v1/friends/feed", &alice.token).await;
+    assert_eq!(feed_types(&feed), ["photo", "photo"]);
+}
+
+#[sqlx::test(migrator = "fittune_api::db::MIGRATOR")]
+async fn home_feed_can_include_the_viewers_own_sessions_and_photos(pool: PgPool) {
+    let app = TestApp::with_photos(pool, Some(Arc::new(MemoryPhotos::default())));
+    let alice = app.register("alice").await;
+    let bobby = app.register("bobby").await;
+    befriend(&app, &alice, &bobby, "bobby").await;
+    log_training(&app, &alice).await;
+    let photo = upload_photo(&app, &alice).await;
+
+    // Nothing shared by friends and nothing of one's own by default
+    let (_, feed) = app.get("/api/v1/friends/feed", &alice.token).await;
+    assert_eq!(feed["items"], json!([]));
+
+    // Alice's own entries, even though she shares nothing with friends
+    let (status, feed) = app
+        .get("/api/v1/friends/feed?include_self=true", &alice.token)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{feed}");
+    assert_eq!(
+        feed_types(&feed),
+        ["photo", "activity", "workout"],
+        "{feed}"
+    );
+    assert!(
+        feed["items"]
+            .as_array()
+            .expect("items")
+            .iter()
+            .all(|item| item["user"]["username"] == "alice")
+    );
+    let (status, _, _) = app
+        .raw(
+            Method::GET,
+            &format!(
+                "/api/v1/friends/{}/photos/{photo}/file?size=thumb",
+                alice.id
+            ),
+            Some(&alice.token),
+            None,
+            vec![],
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+
+    // Bobby still sees none of it, since alice shares nothing
+    let (_, feed) = app
+        .get("/api/v1/friends/feed?include_self=true", &bobby.token)
+        .await;
+    assert_eq!(feed["items"], json!([]));
+}

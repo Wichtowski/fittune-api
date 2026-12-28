@@ -84,22 +84,9 @@ impl Runtime {
 }
 
 pub async fn reserve_daily(db: &sqlx::PgPool, user: Uuid) -> ApiResult<()> {
-    let mut tx = db.begin().await?;
-    // ponytail: one quota lock for this single API instance, partition by day if throughput grows
-    sqlx::query("SELECT pg_advisory_xact_lock(473330)")
-        .execute(&mut *tx)
-        .await?;
-    sqlx::query("DELETE FROM ocr_ai_daily WHERE day < (now() AT TIME ZONE 'UTC')::date")
-        .execute(&mut *tx)
-        .await?;
-    for (subject, max) in [(user.to_string(), 20), ("global".into(), 200)] {
-        let count: Option<i32> = sqlx::query_scalar("INSERT INTO ocr_ai_daily (day,subject,attempts) VALUES ((now() AT TIME ZONE 'UTC')::date,$1,1) ON CONFLICT (day,subject) DO UPDATE SET attempts = ocr_ai_daily.attempts + 1 WHERE ocr_ai_daily.attempts < $2 RETURNING attempts")
-            .bind(subject).bind(max).fetch_optional(&mut *tx).await?;
-        if count.is_none() {
-            let seconds: i64 = sqlx::query_scalar("SELECT ceil(extract(epoch FROM (((now() AT TIME ZONE 'UTC')::date + 1)::timestamp - (now() AT TIME ZONE 'UTC'))))::bigint").fetch_one(&mut *tx).await?;
-            return Err(ApiError::OcrRateLimited(seconds as u64));
-        }
+    let budgets = [(user.to_string(), 20), ("global".to_owned(), 200)];
+    match crate::assist::reserve_daily(db, &budgets).await? {
+        Some(seconds) => Err(ApiError::OcrRateLimited(seconds)),
+        None => Ok(()),
     }
-    tx.commit().await?;
-    Ok(())
 }
