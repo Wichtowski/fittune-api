@@ -1,10 +1,10 @@
-use std::{io::Cursor, time::Duration};
+use std::io::Cursor;
 
 use base64::{Engine, engine::general_purpose::STANDARD};
 use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, Limits};
 use serde_json::{Value, json};
 
-use super::model::{Extraction, FIELDS, ParseRequest};
+use super::model::{Extraction, FIELDS};
 use crate::{
     app::AppState,
     error::{ApiError, ApiResult},
@@ -69,33 +69,6 @@ async fn response_json(mut response: reqwest::Response) -> ApiResult<Value> {
     }
     serde_json::from_slice(&bytes)
         .map_err(|_| ApiError::OcrUnavailable("Invalid extraction response".into()))
-}
-
-pub async fn rapid(
-    state: &AppState,
-    bytes: Vec<u8>,
-    column: Option<usize>,
-) -> ApiResult<Extraction> {
-    let endpoint = state.config.ocr_endpoint.as_ref().ok_or_else(|| {
-        ApiError::OcrUnavailable(
-            "Server OCR is not configured; use local OCR or manual entry".into(),
-        )
-    })?;
-    let response = state
-        .ocr
-        .client
-        .post(format!("{}/recognize", endpoint.trim_end_matches('/')))
-        .header("Content-Type", "image/jpeg")
-        .timeout(Duration::from_secs(20))
-        .body(bytes)
-        .send()
-        .await
-        .map_err(|_| ApiError::OcrUnavailable("Server OCR timed out or is unavailable".into()))?;
-    let mut input: ParseRequest = serde_json::from_value(response_json(response).await?)
-        .map_err(|_| ApiError::OcrUnavailable("Invalid server OCR geometry".into()))?;
-    input.column = column;
-    input.validate()?;
-    Ok(super::parser::parse(&input))
 }
 
 pub fn schema() -> Value {

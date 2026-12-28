@@ -105,6 +105,12 @@ async fn parser_is_authenticated_bounded_and_never_stores_results(pool: PgPool) 
         .get("/api/v1/health/ocr/capabilities", &user.token)
         .await;
     assert_eq!(caps, json!({"ai":false,"rapid":false}));
+    assert_eq!(
+        app.post("/api/v1/health/ocr/rapid", Some(&user.token), json!({}))
+            .await
+            .0,
+        StatusCode::NOT_FOUND
+    );
 }
 
 #[sqlx::test(migrator = "fittune_api::db::MIGRATOR")]
@@ -146,17 +152,15 @@ async fn daily_quota_is_atomic_and_survives_runtime_restart(pool: PgPool) {
 fn admission_caps_concurrency_and_releases_cancelled_work() {
     let runtime = Arc::new(Runtime::default());
     let user = Uuid::new_v4();
-    let first = runtime.admit(user, true).expect("valid test data");
-    assert!(runtime.admit(user, true).is_err());
-    assert!(runtime.admit(user, false).is_err());
-    let second = runtime
-        .admit(Uuid::new_v4(), true)
-        .expect("valid test data");
-    assert!(runtime.admit(Uuid::new_v4(), true).is_err());
+    let first = runtime.admit(user).expect("valid test data");
+    assert!(runtime.admit(user).is_err());
+    assert!(runtime.admit(user).is_err());
+    let second = runtime.admit(Uuid::new_v4()).expect("valid test data");
+    assert!(runtime.admit(Uuid::new_v4()).is_err());
     drop(first);
-    assert!(runtime.admit(user, false).is_ok());
+    assert!(runtime.admit(user).is_ok());
     drop(second);
-    assert!(runtime.admit(user, true).is_ok());
+    assert!(runtime.admit(user).is_ok());
 }
 
 #[sqlx::test(migrator = "fittune_api::db::MIGRATOR")]

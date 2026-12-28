@@ -8,7 +8,6 @@ use axum::http::{HeaderName, HeaderValue, Uri};
 pub struct Config {
     pub openai_key: Option<String>,
     pub openai_endpoint: String,
-    pub ocr_endpoint: Option<String>,
     pub database_url: String,
     pub db_max_connections: u32,
     pub bind_addr: SocketAddr,
@@ -115,9 +114,6 @@ impl Config {
                 .ok()
                 .filter(|s| !s.trim().is_empty()),
             openai_endpoint: "https://api.openai.com/v1/responses".into(),
-            ocr_endpoint: env::var("FITTUNE_OCR_ENDPOINT")
-                .ok()
-                .filter(|s| !s.trim().is_empty()),
             database_url,
             db_max_connections,
             bind_addr,

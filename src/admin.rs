@@ -31,7 +31,6 @@ struct Settings {
     setting: ModelSetting,
     models: &'static [&'static str],
     ai_configured: bool,
-    server_ocr_configured: bool,
 }
 
 #[derive(Deserialize)]
@@ -71,7 +70,6 @@ async fn settings(state: &AppState) -> ApiResult<axum::Json<Settings>> {
         setting: model_setting(&state.db).await?,
         models: &OCR_MODELS,
         ai_configured: state.config.openai_key.is_some(),
-        server_ocr_configured: state.config.ocr_endpoint.is_some(),
     }))
 }
 

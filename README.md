@@ -191,7 +191,6 @@ rm /tmp/off_products.dump
 | `FITTUNE_LOG_FORMAT` | `pretty` | `pretty` or `json` |
 | `FITTUNE_LOG` | `fittune_api=info,tower_http=info,sqlx=warn,info` | tracing filter |
 | `OPENAI_API_KEY` | (unset) | Optional server key from the dedicated GitHub secret; AI OCR and AI suggestions are disabled when absent |
-| `FITTUNE_OCR_ENDPOINT` | (unset) | Private RapidOCR sidecar URL; local OCR/manual entry remain available when absent |
 | `FITTUNE_APP_VERSION` | `dev` | Logged at startup; set to the release tag on deploy |
 | `FITTUNE_PHOTO_MAX_COUNT` | `500` | Per-user progress-photo count limit |
 | `FITTUNE_PHOTO_MAX_BYTES` | `536870912` | Per-user storage byte limit including thumbnails |
@@ -315,11 +314,10 @@ Recovery:
 The shared Admin panel contains invites, users, catalogue management and the global OCR model setting.
 The default is `gpt-6-luna`; only admins can select an allowed model, and changes are persisted with the actor and timestamp.
 The deploy workflow passes the dedicated `OPENAI_API_KEY` GitHub secret into the API runtime environment; it is never part of a frontend bundle or Docker build argument.
-See [fixture validation and runtime limits](tests/label-ocr/README.md) before enabling production OCR.
+See [fixture validation and runtime limits](tests/label-ocr/README.md) for how on-device OCR accuracy was measured.
 AI allows two requests per user per minute, twenty admitted attempts per UTC day and two concurrent requests globally.
 The persisted daily global ceiling is two hundred attempts; provider failures count because they may incur charges.
-Server OCR allows ten requests per user per minute and one concurrent inference globally.
-Both paths allow one extraction per user across engines, reject overload without queueing, and return `Retry-After` for manual retry.
+Each user gets one AI extraction at a time; overload is rejected without queueing, and return `Retry-After` for manual retry.
 
 ## AI suggestions
 

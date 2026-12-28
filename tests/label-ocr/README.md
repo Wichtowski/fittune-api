@@ -6,6 +6,9 @@ Images stay in form/request memory and are neither stored in RustFS nor written 
 The AI request sends the sanitized crop and recognized text, with `store: false` and a strict schema.
 OpenAI may retain API data under its provider policy.
 
+Server OCR (the RapidOCR sidecar) was removed on 2026-12-29: it read too few values correctly. The
+`rapid` results and commands below are kept as a record; `--rapid-url` needs the sidecar from git history.
+
 ## Fixture corpus
 
 `manifest.json` fixes 60 public Open Food Facts photos, 30 Polish and 30 English.

@@ -87,7 +87,6 @@ mod tests {
         Config {
             openai_key: None,
             openai_endpoint: "https://api.openai.com/v1/responses".into(),
-            ocr_endpoint: None,
             database_url: String::new(),
             db_max_connections: 1,
             bind_addr: "127.0.0.1:0".parse().expect("address"),

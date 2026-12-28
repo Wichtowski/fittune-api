@@ -21,7 +21,6 @@ jobs:
       DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
       RELEASE_VERSION: ${{ github.ref_name }}
       IMAGE: ghcr.io/wichtowski/fittune-api
-      OCR_IMAGE: ghcr.io/wichtowski/fittune-ocr
       # Unique per run, so concurrent or retried deploys never share uploaded files
       RELEASE_DIR: /tmp/fittune-release-${{ github.run_id }}-${{ github.run_attempt }}
 
@@ -89,15 +88,6 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      - name: Build and push CPU OCR image
-        uses: docker/build-push-action@v7
-        with:
-          context: ./ocr-service
-          push: true
-          tags: ${{ env.OCR_IMAGE }}:${{ env.RELEASE_VERSION }}
-          cache-from: type=gha,scope=ocr
-          cache-to: type=gha,mode=max,scope=ocr
-
       - name: Copy release files to VPS
         uses: appleboy/scp-action@v1.0.0
         with:
@@ -122,7 +112,7 @@ jobs:
           port: ${{ secrets.DEPLOY_PORT || '22' }}
           passphrase: ${{ secrets.DEPLOY_SSH_PASSPHRASE }}
           script_stop: true
-          envs: DEPLOY_PATH,RELEASE_DIR,RELEASE_VERSION,IMAGE,OCR_IMAGE,GHCR_USER,GHCR_TOKEN
+          envs: DEPLOY_PATH,RELEASE_DIR,RELEASE_VERSION,IMAGE,GHCR_USER,GHCR_TOKEN
           command_timeout: "15m"
           script: |
             set -euo pipefail
@@ -134,7 +124,6 @@ jobs:
 
             # Pull before touching the running stack, so a failed pull leaves it as it was
             docker pull "${IMAGE}:${RELEASE_VERSION}"
-            docker pull "${OCR_IMAGE}:${RELEASE_VERSION}"
 
             mkdir -p "${DEPLOY_PATH}"
             cd "${DEPLOY_PATH}"
@@ -166,9 +155,9 @@ jobs:
             docker compose --env-file .env -f docker-compose.prod.yml up -d --remove-orphans --wait --wait-timeout 180
             docker compose --env-file .env -f docker-compose.prod.yml ps
 
-            # Keep the deployed API and OCR images plus the two newest earlier releases for rollback;
+            # Keep the deployed API image plus the two newest earlier releases for rollback;
             # older tags can still be pulled from GHCR
-            for repo in "${IMAGE}" "${OCR_IMAGE}"; do
+            for repo in "${IMAGE}"; do
               docker image ls "${repo}" --format '{{.Tag}}' \
                 | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' \
                 | grep -vxF "${RELEASE_VERSION}" \

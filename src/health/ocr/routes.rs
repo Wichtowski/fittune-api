@@ -29,10 +29,6 @@ pub fn router() -> Router<AppState> {
             post(parse).layer(DefaultBodyLimit::max(64 * 1024)),
         )
         .route(
-            "/ocr/rapid",
-            post(rapid).layer(DefaultBodyLimit::max(MAX_UPLOAD + 64 * 1024)),
-        )
-        .route(
             "/ocr/ai",
             post(ai).layer(DefaultBodyLimit::max(MAX_UPLOAD + 64 * 1024)),
         )
@@ -48,7 +44,8 @@ pub fn router() -> Router<AppState> {
 
 async fn capabilities(State(state): State<AppState>, _auth: Auth) -> axum::Json<serde_json::Value> {
     axum::Json(
-        json!({"ai":state.config.openai_key.is_some(),"rapid":state.config.ocr_endpoint.is_some()}),
+        // `rapid` stays for installed apps that still require it; server OCR was removed
+        json!({"ai":state.config.openai_key.is_some(),"rapid":false}),
     )
 }
 
@@ -112,26 +109,6 @@ async fn upload(mut multipart: Multipart) -> ApiResult<Upload> {
     Ok(out)
 }
 
-async fn rapid(
-    State(state): State<AppState>,
-    auth: Auth,
-    multipart: Multipart,
-) -> ApiResult<axum::Json<Extraction>> {
-    if state.config.ocr_endpoint.is_none() {
-        return Err(ApiError::OcrUnavailable(
-            "Server OCR is not configured".into(),
-        ));
-    }
-    let _admission = state.ocr.admit(auth.user_id(), false)?;
-    let upload = upload(multipart).await?;
-    if !state.ocr.rapid_rate.try_record(&auth.user_id().to_string()) {
-        return Err(ApiError::OcrRateLimited(60));
-    }
-    Ok(axum::Json(
-        provider::rapid(&state, upload.image, upload.column).await?,
-    ))
-}
-
 async fn ai(
     State(state): State<AppState>,
     auth: Auth,
@@ -142,7 +119,7 @@ async fn ai(
             "AI extraction is not configured".into(),
         ));
     }
-    let _admission = state.ocr.admit(auth.user_id(), true)?;
+    let _admission = state.ocr.admit(auth.user_id())?;
     let upload = upload(multipart).await?;
     if !state.ocr.ai_rate.try_record(&auth.user_id().to_string()) {
         return Err(ApiError::OcrRateLimited(60));

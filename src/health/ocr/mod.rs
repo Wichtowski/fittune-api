@@ -21,10 +21,8 @@ pub use routes::router;
 pub struct Runtime {
     pub client: reqwest::Client,
     pub ai: Arc<Semaphore>,
-    pub rapid: Arc<Semaphore>,
     users: Mutex<HashSet<Uuid>>,
     pub ai_rate: RateLimiter,
-    pub rapid_rate: RateLimiter,
 }
 
 impl Default for Runtime {
@@ -37,10 +35,8 @@ impl Default for Runtime {
                 .build()
                 .expect("valid OCR HTTP client"),
             ai: Arc::new(Semaphore::new(2)),
-            rapid: Arc::new(Semaphore::new(1)),
             users: Mutex::new(HashSet::new()),
             ai_rate: RateLimiter::new(2, Duration::from_secs(60)),
-            rapid_rate: RateLimiter::new(10, Duration::from_secs(60)),
         }
     }
 }
@@ -60,8 +56,9 @@ impl Drop for Admission {
     }
 }
 impl Runtime {
-    pub fn admit(self: &Arc<Self>, user: Uuid, ai: bool) -> ApiResult<Admission> {
-        let permit = (if ai { &self.ai } else { &self.rapid })
+    pub fn admit(self: &Arc<Self>, user: Uuid) -> ApiResult<Admission> {
+        let permit = self
+            .ai
             .clone()
             .try_acquire_owned()
             .map_err(|_| ApiError::OcrUnavailable("OCR is busy; try again shortly".into()))?;
