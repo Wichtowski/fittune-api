@@ -332,7 +332,7 @@ fn process_image(bytes: &Bytes) -> ApiResult<Processed> {
         DynamicImage::ImageRgb8(decoded.resize(2048, 2048, FilterType::Lanczos3).to_rgb8());
     let thumbnail = resized.thumbnail(384, 384);
     let mut full = Vec::new();
-    JpegEncoder::new_with_quality(&mut full, 82)
+    JpegEncoder::new_with_quality(&mut full, 80)
         .encode_image(&resized)
         .map_err(|e| ApiError::Internal(e.into()))?;
     let mut thumb = Vec::new();
