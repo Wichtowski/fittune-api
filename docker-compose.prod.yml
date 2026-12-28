@@ -113,12 +113,14 @@ services:
       RUSTFS_SECRET_KEY: ${FITTUNE_PHOTOS_SECRET_KEY:?Set FITTUNE_PHOTOS_SECRET_KEY in ENV_PRODUCTION}
       RUSTFS_VOLUMES: /data
       RUSTFS_CONSOLE_ENABLE: "false"
+      RUSTFS_SCANNER_SPEED: slowest
     volumes:
       - rustfsdata:/data
     expose:
       - "9000"
     networks:
       - data_net
+    mem_limit: 320m
     healthcheck:
       test: ["CMD", "curl", "-sf", "http://127.0.0.1:9000/health"]
       interval: 10s
