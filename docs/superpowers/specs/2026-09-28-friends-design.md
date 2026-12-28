@@ -5,7 +5,7 @@ Tracks fittune-api#9 and fittune-app#6.
 ## Goal
 
 Users add each other by exact username and see each other's progress.
-Each user decides what friends can see, and nothing is shared until they opt in.
+Each user decides what friends can see, and everything is shared until they turn it off (changed 2026-12-28; it was opt-in).
 
 ## Storage
 

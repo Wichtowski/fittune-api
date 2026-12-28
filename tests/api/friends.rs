@@ -308,12 +308,13 @@ async fn concurrent_crossed_requests_leave_one_friendship(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "fittune_api::db::MIGRATOR")]
-async fn friends_see_nothing_until_sharing_is_enabled(pool: PgPool) {
+async fn friends_see_nothing_once_sharing_is_turned_off(pool: PgPool) {
     let app = TestApp::new(pool);
     let alice = app.register("alice").await;
     let bobby = app.register("bobby").await;
     befriend(&app, &alice, &bobby, "bobby").await;
     log_training(&app, &bobby).await;
+    share(&app, &bobby, sharing(false, false, false, false)).await;
 
     let (status, profile) = app
         .get(&format!("/api/v1/friends/{}", bobby.id), &alice.token)
@@ -393,7 +394,8 @@ async fn sharing_is_selective_and_strips_private_fields(pool: PgPool) {
     assert_eq!(status, StatusCode::OK, "{overview}");
     assert_eq!(overview["current"]["workouts"], 1);
 
-    // Sharing is one-way: Alice shares nothing with Bobby
+    // Sharing is one-way: what Bobby turned on does not open Alice's
+    share(&app, &alice, sharing(false, false, false, false)).await;
     let (status, _) = app
         .get(
             &format!("/api/v1/friends/{}/records", alice.id),
@@ -619,12 +621,21 @@ async fn deleting_an_account_removes_its_friendships(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "fittune_api::db::MIGRATOR")]
-async fn sharing_settings_default_to_private_and_reject_unknown_fields(pool: PgPool) {
+async fn sharing_settings_default_to_everything_and_reject_unknown_fields(pool: PgPool) {
     let app = TestApp::new(pool);
     let alice = app.register("alice").await;
 
     let (_, settings) = app.get("/api/v1/me/sharing", &alice.token).await;
-    assert_eq!(settings, sharing(false, false, false, false));
+    let everything = self::with_photos(sharing(true, true, true, true));
+    assert_eq!(settings, everything);
+
+    // Friends see it that way too, before anything was saved
+    let bobby = app.register("bobby").await;
+    befriend(&app, &alice, &bobby, "bobby").await;
+    let (_, profile) = app
+        .get(&format!("/api/v1/friends/{}", alice.id), &bobby.token)
+        .await;
+    assert_eq!(profile["sharing"], everything);
 
     let mut with_photos = sharing(true, true, true, true);
     with_photos["progress_photos"] = json!(true);
@@ -748,6 +759,7 @@ async fn photos_are_shared_only_when_opted_in(pool: PgPool) {
         .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
     // Sharing is one-way
+    share(&app, &alice, sharing(false, false, false, false)).await;
     let (status, _, _) = app
         .raw(
             Method::GET,
@@ -866,7 +878,10 @@ async fn home_feed_can_include_the_viewers_own_sessions_and_photos(pool: PgPool)
     log_training(&app, &alice).await;
     let photo = upload_photo(&app, &alice).await;
 
-    // Nothing shared by friends and nothing of one's own by default
+    share(&app, &alice, sharing(false, false, false, false)).await;
+    share(&app, &bobby, sharing(false, false, false, false)).await;
+
+    // Nothing shared by friends, and one's own entries only when asked for
     let (_, feed) = app.get("/api/v1/friends/feed", &alice.token).await;
     assert_eq!(feed["items"], json!([]));
 

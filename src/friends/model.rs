@@ -12,8 +12,8 @@ pub struct PublicUser {
     pub display_name: Option<String>,
 }
 
-/// What a user lets friends see. Everything is private until the user opts in
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, sqlx::FromRow)]
+/// What a user lets friends see. Everything is shared until the user turns it off
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::FromRow)]
 #[serde(deny_unknown_fields)]
 pub struct Sharing {
     pub workouts: bool,
@@ -23,6 +23,19 @@ pub struct Sharing {
     /// Optional in requests, so a client that predates the field turns it off rather than failing
     #[serde(default)]
     pub photos: bool,
+}
+
+/// What applies to a user who has never saved their settings
+impl Default for Sharing {
+    fn default() -> Self {
+        Self {
+            workouts: true,
+            activities: true,
+            stats: true,
+            personal_records: true,
+            photos: true,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -208,7 +221,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn sharing_defaults_to_private() {
+    fn sharing_defaults_to_everything() {
         let sharing = Sharing::default();
         for resource in [
             Resource::Workouts,
@@ -217,7 +230,7 @@ mod tests {
             Resource::PersonalRecords,
             Resource::Photos,
         ] {
-            assert!(!sharing.allows(resource));
+            assert!(sharing.allows(resource));
         }
     }
 

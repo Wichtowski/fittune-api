@@ -401,13 +401,13 @@ FriendRequest { "user": PublicUser, "created_at": "…" }
 
 ### Sharing and progress
 
-Nothing is shared until the user opts in.
+Everything is shared until the user turns it off.
 Progress photos are visible to friends only with `photos`; `PUT /me/sharing` treats a missing `photos` as `false`.
 Friend endpoints answer `404` for anyone who is not a friend and `403` when the friend does not share that resource.
 
 | Method | Path | Response |
 |--------|------|----------|
-| GET | `/api/v1/me/sharing` | `Sharing`, all `false` by default |
+| GET | `/api/v1/me/sharing` | `Sharing`, all `true` until saved |
 | PUT | `/api/v1/me/sharing` | full `Sharing` → `Sharing`; unknown fields are rejected |
 | GET | `/api/v1/friends/feed?limit&cursor&include_self` | `Page<FeedEntry>` from every friend, for the kinds each one shares; `include_self=true` mixes in all of the viewer's own entries, for a home feed |
 | GET | `/api/v1/friends/{user_id}` | `Friend` |
