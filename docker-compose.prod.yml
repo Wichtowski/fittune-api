@@ -120,7 +120,7 @@ services:
       - "9000"
     networks:
       - data_net
-    mem_limit: 320m
+    mem_limit: 512m
     healthcheck:
       test: ["CMD", "curl", "-sf", "http://127.0.0.1:9000/health"]
       interval: 10s
